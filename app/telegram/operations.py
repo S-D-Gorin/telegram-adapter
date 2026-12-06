@@ -331,7 +331,10 @@ def _normalize_resource(raw_chat: dict[str, object]) -> dict[str, object]:
     username = raw_chat.get("username")
     if username is not None and not isinstance(username, str):
         raise TelegramOperationError("telegram_invalid_response")
-    return {"id": str(chat_id), "title": title, "username": username, "type": kind}
+    resource = {"id": str(chat_id), "title": title, "username": username, "type": kind}
+    if raw_chat.get("is_direct_messages") is True:
+        resource["metadata"] = {"is_direct_messages": True}
+    return resource
 
 
 def _normalize_membership(raw_member: object, *, expected_user_id: int) -> dict[str, object]:
