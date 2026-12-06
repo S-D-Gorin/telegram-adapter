@@ -8,6 +8,7 @@ from __future__ import annotations
 READ_ONLY_OPERATION_TYPES = frozenset(
     {
         "get_chat_member",
+        "get_user_info",
         "get_resource_administrators",
         "get_resource_member_count",
         "get_resource_info",

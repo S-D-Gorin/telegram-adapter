@@ -125,6 +125,38 @@ class TelegramOperationsClient:
             "observed_at": observed_at,
         }
 
+    async def get_user_info(self, payload: dict[str, object]) -> dict[str, object]:
+        user = payload.get("user")
+        user_id = user.get("id") if isinstance(user, dict) else None
+        if (
+            not isinstance(user_id, str)
+            or not user_id.isascii()
+            or not user_id.isdecimal()
+            or not 0 < int(user_id) <= 2**52 - 1
+        ):
+            raise TelegramOperationError("invalid_operation_payload")
+        result = await self._call("getChat", {"chat_id": user_id})
+        if (
+            not isinstance(result, dict)
+            or type(result.get("id")) is not int
+            or str(result["id"]) != user_id
+            or result.get("type") != "private"
+        ):
+            raise TelegramOperationError("telegram_invalid_response")
+        profile = {"id": user_id}
+        for field in ("first_name", "last_name", "username"):
+            value = result.get(field, "" if field == "first_name" else None)
+            if (
+                value is not None
+                and (not isinstance(value, str) or len(value) > 255)
+                or field == "first_name"
+                and value is None
+            ):
+                raise TelegramOperationError("telegram_invalid_response")
+            profile[field] = value
+        # Do not forward getChat's additional private fields or raw payload.
+        return {"user": profile, "observed_at": _observed_at()}
+
     async def get_resource_info(self, payload: dict[str, object]) -> dict[str, object]:
         chat_id = _resource_id(payload)
         result = await self._call("getChat", {"chat_id": chat_id})
