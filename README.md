@@ -199,6 +199,11 @@ Set production to `sprotectbots/telegram-adapter:0.3.0@sha256:<verified-digest>`
 
 ## Local development
 
+Resource-info snapshots preserve Telegram channel DM classification as
+`resource.metadata.is_direct_messages=true` when `getChat` returns the explicit flag.
+The original resource ID and Telegram type are unchanged. The backend decides whether the
+resource is supported; the adapter continues to forward raw updates without filtering DM.
+
 Python 3.13 is required. Install the test extras and run:
 
 ```bash

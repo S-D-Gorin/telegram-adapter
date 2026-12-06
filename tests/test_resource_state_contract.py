@@ -125,6 +125,22 @@ async def test_resource_info_rejects_private_and_malformed_chats() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("chat_id", [-2072203933814, -2071983529812, -2072351528256])
+async def test_resource_info_preserves_channel_dm_classification(chat_id) -> None:
+    chat = {"id": chat_id, "type": "supergroup", "title": "Channel DM", "is_direct_messages": True}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"ok": True, "result": chat}))
+    ) as client:
+        result = await TelegramOperationsClient("bot-token", client).get_resource_info(
+            {"resource": {"id": str(chat_id)}}
+        )
+    assert result["resource"]["id"] == str(chat_id)
+    assert result["resource"]["type"] == "supergroup"
+    assert result["resource"]["metadata"] == {"is_direct_messages": True}
+    assert result["raw_data"]["telegram"]["data"] == chat
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("count", [0, 27])
 async def test_member_count_contract_preserves_nonnegative_json_integer(count) -> None:
     async with httpx.AsyncClient(
