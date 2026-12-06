@@ -1,5 +1,8 @@
 # Sprotect Telegram Adapter
 
+Private participant profile refresh is supported by the read-only
+[`get_user_info` operation](docs/user-info.md).
+
 Sprotect Telegram Adapter is an independent, single-bot service between the Telegram Bot API and Sprotect Backend. It contains no moderation business logic and never decides whether a violation occurred.
 
 The intended transport boundaries are:

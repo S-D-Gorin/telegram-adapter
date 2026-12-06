@@ -568,6 +568,8 @@ class Application:
             return await self._telegram_operations_client.delete_message(operation.payload)
         if operation.operation_type == "get_chat_member":
             return await self._telegram_operations_client.get_chat_member(operation.payload)
+        if operation.operation_type == "get_user_info":
+            return await self._telegram_operations_client.get_user_info(operation.payload)
         if operation.operation_type == "get_resource_administrators":
             return await self._telegram_operations_client.get_resource_administrators(operation.payload)
         if operation.operation_type == "get_resource_member_count":
