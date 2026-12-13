@@ -19,7 +19,7 @@ The adapter bootstraps a persistent identity with Sprotect and waits for an Orga
 
 ### Managed hosting by Guardian
 
-Guardian may provision this adapter through Portainer with `MANAGED_ADAPTER_ID` and
+Guardian may provision this adapter through an adapters-father daemon with `MANAGED_ADAPTER_ID` and
 `MANAGED_ADAPTER_TOKEN` alongside `BOT_TOKEN` and `SERVER_API`. Both managed values must
 be present together. This optional mode saves the assigned identity in SQLite, validates
 the bot with Telegram `getMe`, and claims its bot ID at
@@ -210,15 +210,20 @@ The command uses SQLite's Online Backup API, writes to a temporary file beside t
 
 ## Production image versioning
 
-This contract-compatible release is version `0.3.0`. Do not deploy `:latest`. Build and publish the verified image deliberately, then pin Guardian deployment to the resulting immutable digest:
+The production image is `sdg9999/sprotectbots-telegram-adapter:latest` on Docker Hub.
+The checked-in Compose file uses this image. Cloning the repository supplies deployment
+files; `docker compose up` runs the image rather than the cloned Python source. To fetch
+the published image and start it without building from source:
 
 ```bash
-docker build -t sprotectbots/telegram-adapter:0.3.0 .
-docker push sprotectbots/telegram-adapter:0.3.0
-docker buildx imagetools inspect sprotectbots/telegram-adapter:0.3.0
+docker compose pull telegram-adapter
+docker compose up -d --no-build
 ```
 
-Set production to `sprotectbots/telegram-adapter:0.3.0@sha256:<verified-digest>`. The checked-in Compose file uses the versioned tag for local and controlled deployments; replace it with the verified digest in the production manifest.
+Managed provisioning requires a published image containing the managed-mode code;
+cloning a newer revision alone does not update the image. The provisioning daemon should
+record both the repository commit and the actual running image ID for diagnostics.
+Image publication and production deployment are separate operations.
 
 ## Local development
 
