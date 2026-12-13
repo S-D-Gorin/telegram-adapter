@@ -17,6 +17,26 @@ The adapter bootstraps a persistent identity with Sprotect and waits for an Orga
 
 ## Run with Docker Compose
 
+### Managed hosting by Guardian
+
+Guardian may provision this adapter through Portainer with `MANAGED_ADAPTER_ID` and
+`MANAGED_ADAPTER_TOKEN` alongside `BOT_TOKEN` and `SERVER_API`. Both managed values must
+be present together. This optional mode saves the assigned identity in SQLite, validates
+the bot with Telegram `getMe`, and claims its bot ID at
+`POST /api/v1/platform-adapters/managed/runtime/` before starting polling or commands.
+Runtime reports use the assigned Bearer token and report readiness every 30 seconds.
+The operator must retain `/data` across container replacement. A changed internal token
+for the same managed UUID updates local credentials without resetting queues; a volume
+belonging to a different UUID is rejected. Do not copy managed credentials to another
+installation or run two containers against the same volume.
+
+Without these environment variables, the existing independent bootstrap and manual
+UUID/registration-key pairing flow below is unchanged. The managed image must be built
+from code that supports this mode and pinned by digest in Guardian; existing published
+images without this feature are not sufficient.
+
+### Independent installation
+
 Create your local configuration, keeping the real token out of version control:
 
 ```bash
