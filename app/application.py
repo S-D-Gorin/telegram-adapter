@@ -15,6 +15,7 @@ from app.config import Config
 from app.domain import READ_ONLY_OPERATION_TYPES
 from app.event_delivery import EventDeliveryDispatcher, EventDeliveryMetrics
 from app.logging import register_secrets
+from app.managed import ManagedRuntimeClient, ManagedRuntimeError
 from app.sprotect import (
     PermanentBootstrapError,
     SprotectBootstrapClient,
@@ -92,6 +93,9 @@ class Application:
             "platform_commands_ready": False,
         }
         self._started = False
+        self._managed_task: asyncio.Task[None] | None = None
+        self._managed_client: ManagedRuntimeClient | None = None
+        self._telegram_error_code = ""
         self._logger = logging.getLogger(__name__)
 
     async def start(self) -> None:
@@ -106,7 +110,11 @@ class Application:
             self._logger.error(
                 "platform_operation_execution_unknown count=%s; automatic Telegram replay is disabled", unknown_count
             )
-        identity, created = await self.storage.get_or_create_identity()
+        if self.config.managed_adapter_id:
+            identity = await self.storage.initialize_managed_identity(self.config.managed_adapter_id, self.config.managed_adapter_token)
+            created = False
+        else:
+            identity, created = await self.storage.get_or_create_identity()
         self._started = True
         self._logger.info("adapter started", extra=self.config.safe_details())
         if created:
@@ -115,6 +123,11 @@ class Application:
             self._logger.warning("Adapter registration key: %s", identity.pairing_secret)
             self._logger.warning("Open Guardian and connect this adapter.")
         register_secrets((identity.pairing_secret, identity.adapter_token, self.config.bot_token))
+
+        if self.config.managed_adapter_id:
+            self._managed_client = ManagedRuntimeClient(self.config)
+            self._managed_task = asyncio.create_task(self._run_managed(identity), name="managed-runtime")
+            return
 
         if identity.adapter_token:
             await self.storage.update_pairing_status("active")
@@ -134,6 +147,7 @@ class Application:
         if not self._started:
             return
         for task_name in (
+            "_managed_task",
             "_result_delivery_task",
             "_executor_task",
             "_commands_task",
@@ -159,9 +173,39 @@ class Application:
         if self._platform_results_client is not None:
             await self._platform_results_client.close()
         await self._client.close()
+        if self._managed_client is not None:
+            await self._managed_client.close()
         await self.storage.close()
         self._started = False
         self._logger.info("adapter stopped")
+
+    async def _run_managed(self, identity: AdapterIdentity) -> None:
+        while True:
+            try:
+                await self._managed_client.initialize()
+                break
+            except ManagedRuntimeError as error:
+                if str(error) in {"telegram_token_invalid", "telegram_unavailable"}:
+                    try:
+                        await self._managed_client.report(error_code=str(error))
+                    except ManagedRuntimeError:
+                        pass
+                self._logger.warning("managed adapter awaiting initialization: %s", str(error))
+                await asyncio.sleep(self._max_retry_delay)
+        self._log_ready(identity)
+        self._start_polling(identity)
+        self._start_commands(identity)
+        self._start_execution(identity)
+        was_ready = False
+        while True:
+            try:
+                ready = self._transport_states["telegram_polling_ready"] and self._transport_states["platform_commands_ready"]
+                error_code = self._telegram_error_code or ("transport_unavailable" if was_ready and not ready else "")
+                await self._managed_client.report(ready=ready, error_code=error_code)
+                was_ready = was_ready or ready
+            except ManagedRuntimeError as error:
+                self._logger.warning("managed runtime report failed: %s", str(error))
+            await asyncio.sleep(30)
 
     async def _pairing_loop(self) -> None:
         delay = self._initial_retry_delay
@@ -308,22 +352,26 @@ class Application:
                     offset, limit=min(capacity, MAX_UPDATES_PER_REQUEST)
                 )
             except TelegramPollingConflictError:
+                self._telegram_error_code = "telegram_polling_conflict"
                 self._set_transport_state("telegram_polling_ready", False)
                 self._logger.error("telegram_polling_conflict another Telegram polling instance is active")
                 await asyncio.sleep(self._max_retry_delay)
                 continue
             except TransientTelegramError as error:
+                self._telegram_error_code = "telegram_unavailable"
                 self._set_transport_state("telegram_polling_ready", False)
                 self._logger.warning("telegram polling temporary failure; retrying in %.0fs: %s", delay, error)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, self._max_retry_delay)
                 continue
             except PermanentTelegramError as error:
+                self._telegram_error_code = "telegram_token_invalid"
                 self._set_transport_state("telegram_polling_ready", False)
                 self._logger.error("telegram polling degraded: %s", error)
                 await asyncio.sleep(self._max_retry_delay)
                 continue
 
+            self._telegram_error_code = ""
             self._set_transport_state("telegram_polling_ready", True)
             try:
                 progressed = await self._ingest_updates(updates, offset)

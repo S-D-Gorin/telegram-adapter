@@ -1,11 +1,13 @@
 services:
   telegram-adapter:
-    image: sprotectbots/telegram-adapter:0.3.0
+    image: sdg9999/sprotectbots-telegram-adapter:latest
     build: .
     restart: unless-stopped
     environment:
       SERVER_API: ${SERVER_API}
       BOT_TOKEN: ${BOT_TOKEN}
+      MANAGED_ADAPTER_ID: ${MANAGED_ADAPTER_ID:-}
+      MANAGED_ADAPTER_TOKEN: ${MANAGED_ADAPTER_TOKEN:-}
       DATA_DIR: /data
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       EVENT_DELIVERY_CONCURRENCY: ${EVENT_DELIVERY_CONCURRENCY:-8}

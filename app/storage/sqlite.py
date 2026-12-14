@@ -371,6 +371,32 @@ class SQLiteStorage:
     async def get_or_create_identity(self) -> tuple[AdapterIdentity, bool]:
         return await self._run(self._get_or_create_identity_sync)
 
+    async def initialize_managed_identity(self, adapter_id: str, token: str) -> AdapterIdentity:
+        return await self._run(self._initialize_managed_identity_sync, adapter_id, token)
+
+    def _initialize_managed_identity_sync(self, adapter_id: str, token: str) -> AdapterIdentity:
+        connection = self._require_connection()
+        row = connection.execute("SELECT * FROM adapter_identity WHERE singleton = 1").fetchone()
+        if row is not None:
+            identity = self._identity_from_row(row)
+            if identity.adapter_id != adapter_id:
+                raise ValueError("managed identity conflicts with existing data volume")
+            if identity.adapter_token != token:
+                # A trusted provisioner may rotate credentials for this installation only.
+                connection.execute("UPDATE adapter_identity SET adapter_token = ?, pairing_status = 'active' WHERE singleton = 1", (token,))
+                connection.commit()
+                return self._load_identity(connection)
+            return identity
+        now = _utc_now()
+        connection.execute(
+            """INSERT INTO adapter_identity
+            (singleton, adapter_id, pairing_secret, adapter_token, pairing_status, created_at, paired_at)
+            VALUES (1, ?, ?, ?, 'active', ?, ?)""",
+            (adapter_id, secrets.token_urlsafe(32), token, now, now),
+        )
+        connection.commit()
+        return self._load_identity(connection)
+
     def _get_or_create_identity_sync(self) -> tuple[AdapterIdentity, bool]:
         connection = self._require_connection()
         row = connection.execute("SELECT * FROM adapter_identity WHERE singleton = 1").fetchone()

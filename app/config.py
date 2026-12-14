@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -31,6 +32,8 @@ class Config:
     event_pending_ttl_seconds: int = DEFAULT_EVENT_PENDING_TTL_SECONDS
     event_retention_seconds: int = DEFAULT_EVENT_RETENTION_SECONDS
     event_max_pending: int = DEFAULT_EVENT_MAX_PENDING
+    managed_adapter_id: str = ""
+    managed_adapter_token: str = ""
 
     def __repr__(self) -> str:
         return (
@@ -66,6 +69,15 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
     values = os.environ if environ is None else environ
     server_api = _required(values, "SERVER_API")
     bot_token = _required(values, "BOT_TOKEN")
+    managed_id = values.get("MANAGED_ADAPTER_ID", "")
+    managed_token = values.get("MANAGED_ADAPTER_TOKEN", "")
+    if bool(managed_id) != bool(managed_token):
+        raise ConfigError("MANAGED_ADAPTER_ID and MANAGED_ADAPTER_TOKEN must be supplied together")
+    if managed_id:
+        try:
+            uuid.UUID(managed_id)
+        except ValueError as error:
+            raise ConfigError("MANAGED_ADAPTER_ID must be a UUID") from error
     parsed = urlparse(server_api)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ConfigError("SERVER_API must be an absolute http(s) URL")
@@ -77,6 +89,8 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
     return Config(
         server_api=server_api.rstrip("/"),
         bot_token=bot_token,
+        managed_adapter_id=managed_id,
+        managed_adapter_token=managed_token,
         data_dir=Path(values.get("DATA_DIR", "/data")),
         log_level=log_level,
         # The upper bound keeps the partition exclusion list within SQLite's parameter limit.
