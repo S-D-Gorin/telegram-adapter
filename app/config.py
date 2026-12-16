@@ -34,6 +34,10 @@ class Config:
     event_max_pending: int = DEFAULT_EVENT_MAX_PENDING
     managed_adapter_id: str = ""
     managed_adapter_token: str = ""
+    files_max_bytes: int = 10_000_000
+    file_transfer_concurrency: int = 2
+    file_transfer_timeout_seconds: int = 120
+    file_transfer_ttl_seconds: int = 172800
 
     def __repr__(self) -> str:
         return (
@@ -93,6 +97,10 @@ def load_config(environ: Mapping[str, str] | None = None) -> Config:
         managed_adapter_token=managed_token,
         data_dir=Path(values.get("DATA_DIR", "/data")),
         log_level=log_level,
+        files_max_bytes=_integer(values,"FILES_MAX_BYTES",10_000_000,minimum=1,maximum=100_000_000),
+        file_transfer_concurrency=_integer(values,"FILE_TRANSFER_CONCURRENCY",2,minimum=1,maximum=8),
+        file_transfer_timeout_seconds=_integer(values,"FILE_TRANSFER_TIMEOUT_SECONDS",120,minimum=10,maximum=600),
+        file_transfer_ttl_seconds=_integer(values,"FILE_TRANSFER_TTL_SECONDS",172800,minimum=60),
         # The upper bound keeps the partition exclusion list within SQLite's parameter limit.
         event_delivery_concurrency=_integer(
             values, "EVENT_DELIVERY_CONCURRENCY", DEFAULT_EVENT_DELIVERY_CONCURRENCY, minimum=1, maximum=256

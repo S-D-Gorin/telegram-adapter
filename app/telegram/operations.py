@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-from typing import Any
 
 import httpx
 
@@ -70,6 +69,42 @@ class TelegramOperationsClient:
             if error.code != "already_absent":
                 raise
         return {"telegram_chat_id": str(chat_id), "telegram_message_id": str(message_id), "deleted": True}
+
+    async def send_file(self, payload, file, data):
+        methods = {
+            "photo": ("sendPhoto", "photo"), "document": ("sendDocument", "document"),
+            "video": ("sendVideo", "video"), "animation": ("sendAnimation", "animation"),
+            "audio": ("sendAudio", "audio"), "voice": ("sendVoice", "voice"),
+            "video_note": ("sendVideoNote", "video_note"), "sticker": ("sendSticker", "sticker"),
+        }
+        kind = payload.get("kind")
+        if kind not in methods:
+            raise TelegramOperationError("invalid_request")
+        method, field = methods[kind]
+        fields = {"chat_id": str(_required_int(payload, "chat_id"))}
+        caption = payload.get("caption", "")
+        if caption and kind not in {"sticker", "video_note"}:
+            fields["caption"] = caption
+        try:
+            response = await self._client.post(f"{self._base_url}/{method}", data=fields,
+                files={field:(file["filename"],data,file["content_type"])})
+        except httpx.RequestError:
+            raise TelegramOperationError("telegram_transport_unknown", ambiguous=True) from None
+        if response.status_code == 429:
+            raise TelegramOperationError("rate_limited", retryable=True)
+        if response.status_code >= 500:
+            raise TelegramOperationError("telegram_transport_unknown", ambiguous=True)
+        try:
+            body = response.json()
+        except ValueError:
+            raise TelegramOperationError("telegram_invalid_response", ambiguous=True) from None
+        if not response.is_success or not isinstance(body,dict) or body.get("ok") is not True:
+            raise TelegramOperationError("telegram_file_send_rejected")
+        result = body.get("result")
+        if (not isinstance(result,dict) or type(result.get("message_id")) is not int
+                or not isinstance(result.get("chat"),dict) or type(result["chat"].get("id")) is not int):
+            raise TelegramOperationError("telegram_invalid_response", ambiguous=True)
+        return {"telegram_chat_id":str(result["chat"]["id"]),"telegram_message_id":str(result["message_id"])}
 
     async def get_chat_member(self, payload: dict[str, object]) -> dict[str, object]:
         chat_id = _required_int(payload, "chat_id")
