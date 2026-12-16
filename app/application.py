@@ -93,6 +93,7 @@ class Application:
             "platform_commands_ready": False,
         }
         self._started = False
+        self._media_task = None
         self._managed_task: asyncio.Task[None] | None = None
         self._managed_client: ManagedRuntimeClient | None = None
         self._telegram_error_code = ""
@@ -148,6 +149,7 @@ class Application:
             return
         for task_name in (
             "_managed_task",
+            "_media_task",
             "_result_delivery_task",
             "_executor_task",
             "_commands_task",
@@ -328,6 +330,10 @@ class Application:
             self._result_delivery_task = asyncio.create_task(
                 self._result_delivery_loop(), name="platform-result-delivery"
             )
+        if self._media_task is None:
+            from app.media_transfers import MediaTransfers
+
+            self._media_task = asyncio.create_task(MediaTransfers(self, identity).run(), name="media-transfers")
 
     async def _polling_loop(self, adapter_id: str) -> None:
         """Ingest Telegram updates into the durable outbox; delivery runs separately.

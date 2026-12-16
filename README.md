@@ -1,5 +1,33 @@
 # Sprotect Telegram Adapter
 
+## File transfers (GS-87)
+
+New photo/document/video/animation/audio/voice/video_note/sticker messages create durable
+`media_transfers` jobs in the same SQLite transaction as the event and Telegram offset.
+Only backend-ACKed events become eligible. Two independent workers (configurable 1–8)
+download through getFile, enforce the byte limit while streaming, and upload directly to
+private S3 using backend-issued forms. Binary data and signed URLs are not stored in SQLite.
+Ordinary event FIFO, operations and result delivery continue independently.
+
+The new `send_file` operation uses the same durable inbox/result contracts, but executes
+through the media queue. It downloads and verifies size/SHA-256 before marking the operation
+executing. An ambiguous Telegram outcome is never automatically replayed; a durable
+`unknown` notification updates the backend delivery and keeps its file held for review.
+
+Settings: `FILES_MAX_BYTES=10000000` (decimal bytes), `FILE_TRANSFER_CONCURRENCY=2`,
+`FILE_TRANSFER_TIMEOUT_SECONDS=120`, `FILE_TRANSFER_TTL_SECONDS=172800`. Five attempts with
+backoff up to 60 seconds; completed local transfer jobs are retained for 48 hours.
+RAM needs concurrency × file limit plus HTTP/multipart buffers. No permanent S3 credentials
+are needed in the adapter. Metadata includes source identity, caption (in the original event),
+album ID and message ID ordering. One largest photo variant is transferred; albums retain
+their separate original messages. Animation takes precedence over its document alias.
+
+Deploy Guardian GS-88+GS-87 and its migration/S3 configuration before upgrading adapters.
+Keep `/data` across upgrades/rollback. Only newly stored events create jobs; history backfill,
+album sending and Guardian composer/viewer UI are separate work. Legacy transports are unchanged.
+`make test` builds a disposable test image and runs pytest with mocked network clients.
+Full integration contract: Guardian `docs/39-adapter-file-transfers.md`.
+
 Private participant profile refresh is supported by the read-only
 [`get_user_info` operation](docs/user-info.md).
 

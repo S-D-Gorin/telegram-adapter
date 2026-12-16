@@ -15,6 +15,7 @@ from pathlib import Path
 
 from app.domain import READ_ONLY_OPERATION_TYPES
 from app.telegram.partitioning import migration_target_partition, partition_key_for_update
+from .media import MediaStorage
 
 
 @dataclass(frozen=True, repr=False)
@@ -140,7 +141,7 @@ _PLATFORM_EVENT_COLUMNS = """
 """
 
 
-class SQLiteStorage:
+class SQLiteStorage(MediaStorage):
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
         self._connection: sqlite3.Connection | None = None
@@ -212,6 +213,7 @@ class SQLiteStorage:
             )
             self._create_platform_events_schema(connection)
             self._migrate_legacy_platform_events(connection)
+            self._create_media_schema(connection)
             connection.commit()
             self.database_path.chmod(0o600)
         except BaseException:
@@ -507,6 +509,8 @@ class SQLiteStorage:
                     ),
                 )
                 inserted += cursor.rowcount
+                if cursor.rowcount:
+                    self._enqueue_inbound_media(connection, event)
             connection.execute(
                 """
                 INSERT INTO telegram_update_state (singleton, next_update_id) VALUES (1, ?)
@@ -610,7 +614,16 @@ class SQLiteStorage:
             """,
             (now, http_status, now, event_id),
         )
-        connection.commit()
+        try:
+            if cursor.rowcount:
+                connection.execute(
+                    "UPDATE media_transfers SET ready=1 WHERE source_id=? AND direction='inbound'",
+                    (event_id,),
+                )
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
         return cursor.rowcount == 1
 
     async def record_platform_event_failure(
@@ -857,7 +870,12 @@ class SQLiteStorage:
                 operation.received_at,
             ),
         )
-        connection.commit()
+        try:
+            self._enqueue_outbound_media(connection, operation)
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
         return "new"
 
     async def get_platform_operation(self, operation_id: str) -> PlatformOperation | None:
@@ -894,7 +912,8 @@ class SQLiteStorage:
         row = connection.execute(
             """
             SELECT operation_id, schema_version, platform, operation_type, payload_json, status, received_at, attempt_count
-            FROM platform_operations WHERE status = 'received' ORDER BY received_at LIMIT 1
+            FROM platform_operations WHERE status = 'received' AND operation_type != 'send_file'
+            ORDER BY received_at LIMIT 1
             """
         ).fetchone()
         if row is None:
