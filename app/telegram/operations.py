@@ -104,7 +104,14 @@ class TelegramOperationsClient:
         if (not isinstance(result,dict) or type(result.get("message_id")) is not int
                 or not isinstance(result.get("chat"),dict) or type(result["chat"].get("id")) is not int):
             raise TelegramOperationError("telegram_invalid_response", ambiguous=True)
-        return {"telegram_chat_id":str(result["chat"]["id"]),"telegram_message_id":str(result["message_id"])}
+        from app.telegram.media import extract_media
+
+        media = extract_media(result)
+        if media is None or media["kind"] != kind:
+            raise TelegramOperationError("telegram_invalid_response", ambiguous=True)
+        return {"telegram_chat_id":str(result["chat"]["id"]),
+                "telegram_message_id":str(result["message_id"]),
+                "media":media}
 
     async def get_chat_member(self, payload: dict[str, object]) -> dict[str, object]:
         chat_id = _required_int(payload, "chat_id")

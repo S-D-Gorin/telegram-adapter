@@ -259,7 +259,11 @@ async def test_outgoing_file_uses_separate_executor_and_preserves_ambiguity(
             status,
             json={
                 "ok": status == 200,
-                "result": {"message_id": 9, "chat": {"id": 551}},
+                "result": {
+                    "message_id": 9,
+                    "chat": {"id": 551},
+                    "document": {"file_id": "sent-file"},
+                },
             },
         )
 
