@@ -778,30 +778,44 @@ async def test_stats_are_logged_without_high_cardinality_metric_labels(tmp_path,
 
 @pytest.mark.asyncio
 async def test_backlog_of_hundreds_of_updates_across_dozens_of_chats_is_drained_in_parallel(tmp_path) -> None:
-    guardian_latency = 0.02
+    concurrency = 8
+    first_wave_ready = asyncio.Event()
+    release_first_wave = asyncio.Event()
+    first_wave: list[str] = []
 
     async def guardian(event):
-        await asyncio.sleep(guardian_latency)
+        # A serial dispatcher cannot reach the barrier. This proves overlap without
+        # treating shared-runner CPU, SQLite fsync or startup time as an HTTP benchmark.
+        if not release_first_wave.is_set():
+            first_wave.append(event["event_id"])
+            if len(first_wave) == concurrency:
+                first_wave_ready.set()
+            await release_first_wave.wait()
+        await asyncio.sleep(0)
         return "accepted"
 
     count, chats = 400, 40
     backlog = [update(number, chat_id=-(number % chats) - 1) for number in range(1, count + 1)]
     telegram = TelegramStub([backlog[index:index + 100] for index in range(0, count, 100)])
     events = EventsStub(guardian)
-    begin = time.monotonic()
     application = await started(tmp_path, telegram, events)
-
-    await wait_for(lambda: len(events.completed) == count, timeout=30)
-    elapsed = time.monotonic() - begin
-    sequential_lower_bound = count * guardian_latency
-    assert elapsed < sequential_lower_bound / 3, (elapsed, sequential_lower_bound)
-    assert events.max_active == 8
-    by_chat: dict[str, list[int]] = defaultdict(list)
-    for completed in events.completed:
-        number = int(completed.split(":")[1])
-        by_chat[str(-(number % chats) - 1)].append(number)
-    assert all(numbers == sorted(numbers) for numbers in by_chat.values())
-    await application.stop()
+    try:
+        await asyncio.wait_for(first_wave_ready.wait(), timeout=30)
+        assert len(first_wave) == concurrency
+        assert events.active == concurrency
+        assert events.completed == []
+        release_first_wave.set()
+        await wait_for(lambda: len(events.completed) == count, timeout=30)
+        assert events.max_active == concurrency
+        assert events.max_active_per_chat == 1
+        assert set(events.completed) == {event_id(number) for number in range(1, count + 1)}
+        by_chat: dict[str, list[int]] = defaultdict(list)
+        for completed in events.completed:
+            number = int(completed.split(":")[1])
+            by_chat[str(-(number % chats) - 1)].append(number)
+        assert all(numbers == sorted(numbers) for numbers in by_chat.values())
+    finally:
+        await application.stop()
 
 
 # --- Transport boundaries ------------------------------------------------------------------
